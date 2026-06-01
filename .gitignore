@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+build/
+dist/
+*.map
+
+# Netlify local state
+.netlify/
+
+# Local tooling / machine-specific config
+.claude/settings.local.json
+
+# Logs & env files
+*.log
+.env*
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
