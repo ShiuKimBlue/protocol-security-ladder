@@ -1,0 +1,21 @@
+{
+  "name": "代理协议安全天梯图 | Protocol Security Ladder",
+  "short_name": "Protocol Ladder",
+  "description": "以暗黑长卷轴与 3D 光学折射呈现常见代理协议的安全机制、抗探测能力与使用边界。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0c0f13",
+  "theme_color": "#0c0f13",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}
