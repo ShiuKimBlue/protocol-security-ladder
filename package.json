@@ -1,37 +1,45 @@
 {
   "name": "protocol-security-ladder",
-  "version": "3.0.0",
-  "description": "3D interactive visualization of proxy protocol security rankings, built with React + Three.js",
-  "keywords": [
-    "codrops",
-    "shaders",
-    "refraction",
-    "scroll",
-    "gltf"
-  ],
-  "main": "src/index.js",
-  "dependencies": {
-    "@react-three/drei": "4.1.8",
-    "@react-three/fiber": "6.0.14",
-    "lerp": "1.0.3",
-    "react": "17.0.2",
-    "react-dom": "17.0.2",
-    "react-scripts": "4.0.3",
-    "three": "0.127.0"
+  "private": true,
+  "version": "4.0.0",
+  "type": "module",
+  "description": "3D interactive scroll visualization of proxy protocol security rankings, built with Vite, React 19, TypeScript, and Three.js",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ShiuKimBlue/protocol-security-ladder.git"
   },
-  "devDependencies": {
-    "typescript": "3.3.3"
+  "engines": {
+    "node": ">=22.0.0"
   },
   "scripts": {
-    "start": "react-scripts start",
-    "build": "react-scripts build",
-    "test": "react-scripts test --env=jsdom",
-    "eject": "react-scripts eject"
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"*.{ts,js,json,md}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\"",
+    "test": "vitest run"
   },
-  "browserslist": [
-    ">0.2%",
-    "not dead",
-    "not ie <= 11",
-    "not op_mini all"
-  ]
+  "dependencies": {
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.79.0",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
 }
