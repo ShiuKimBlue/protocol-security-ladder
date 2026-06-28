@@ -11,6 +11,7 @@ dist/
 
 # Local tooling / machine-specific config
 .claude/settings.local.json
+AGENTS.md
 
 # Logs & env files
 *.log
