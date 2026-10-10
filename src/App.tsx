@@ -42,8 +42,10 @@ function Paragraph({ protocol, index, texture, portalRef }: ParagraphProps) {
   const fittedHeight = Math.min(baseWidth / protocol.aspect, maxImageHeight)
   const imageWidth = fittedHeight * protocol.aspect
 
-  const alignOffset = mobile ? 0 : (canvasWidth - imageWidth - margin) * 0.5
-  const groupX = left ? -alignOffset : alignOffset
+  // Reserve clear breathing room on desktop right edge so the floating NavRail never overlaps cards.
+  const navClearance = mobile ? 0 : Math.min(canvasWidth * 0.095, 1.45)
+  const alignOffset = mobile ? 0 : Math.max(0, (canvasWidth - imageWidth - margin - navClearance) * 0.5)
+  const groupX = left ? -alignOffset - navClearance * 0.3 : alignOffset - navClearance * 0.65
 
   const cssWidth = viewport.width * LAYOUT.zoom
   const panelWidthPx = Math.round(
@@ -192,7 +194,7 @@ function SceneContent({ portalRef }: { portalRef: RefObject<HTMLElement | null> 
         </Block>
       ))}
 
-      {/* Closing footer credit (two crisp lines + metadata link) */}
+      {/* Closing footer credit (BlueShiu + GitHub on separate line below) */}
       <Block factor={1.2} offset={LAYOUT.closingOffset}>
         <Html
           portal={portalRef as RefObject<HTMLElement>}
@@ -201,13 +203,10 @@ function SceneContent({ portalRef }: { portalRef: RefObject<HTMLElement | null> 
         >
           <div className="edge-caption">
             <span>{SITE_META.footerCreditLines[0]}</span>
-            <span className="edge-sub">
-              {SITE_META.footerCreditLines[1]}{" "}
-              <a href={SITE_META.githubUrl} target="_blank" rel="noopener noreferrer">
-                GitHub
-              </a>{" "}
-              · 审校 {SITE_META.lastReviewed}
-            </span>
+            <span className="edge-sub">{SITE_META.footerCreditLines[1]}</span>
+            <a href={SITE_META.githubUrl} target="_blank" rel="noopener noreferrer">
+              GitHub
+            </a>
           </div>
         </Html>
       </Block>
@@ -231,8 +230,8 @@ function StaticFallback() {
       </div>
       <footer style={{ maxWidth: "56rem", margin: "2.5rem auto 0", color: "var(--fg-muted)", fontSize: "0.85rem" }}>
         <p>{SITE_META.disclaimer}</p>
-        <p>
-          Designed by ShiuKimBlue ·{" "}
+        <p style={{ margin: "0.5rem 0 0.2rem" }}>Designed by BlueShiu.</p>
+        <p style={{ margin: 0 }}>
           <a href={SITE_META.githubUrl} target="_blank" rel="noopener noreferrer">
             GitHub
           </a>

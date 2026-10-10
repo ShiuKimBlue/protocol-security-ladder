@@ -74,8 +74,7 @@ export const SITE_META = {
   heroTaglineLines: ["This is a protocol security ladder.", "Enjoy it."] as const,
   middleLines: ["Protocol", "Security", "Ladder"] as const,
   closingStatement: "安全，永恒的博弈",
-  footerCreditLines: ["Designed by", "ShiuKimBlue."] as const,
-  lastReviewed: "2026-12",
+  footerCreditLines: ["Designed by", "BlueShiu."] as const,
   githubUrl: "https://github.com/ShiuKimBlue/protocol-security-ladder",
   threatModel:
     "威胁视角覆盖公共 Wi-Fi 窃听、ISP 限速/干扰、被动深度包检测（DPI）与主动探测；不涵盖终端失陷、恶意服务端或强匿名性场景。",

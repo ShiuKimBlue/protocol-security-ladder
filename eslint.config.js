@@ -3,7 +3,7 @@ import reactHooks from "eslint-plugin-react-hooks"
 
 export default tseslint.config(
   {
-    ignores: ["dist/**", "build/**", "node_modules/**", "src/**/*.js"]
+    ignores: ["dist/**", "build/**", "node_modules/**"]
   },
   ...tseslint.configs.recommended,
   {

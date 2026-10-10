@@ -52,8 +52,8 @@ export function useBlock() {
   const canvasWidth = viewportWidth / zoom
   const canvasHeight = viewportHeight / zoom
   const mobile = size.width < 768
-  const margin = canvasWidth * (mobile ? 0.12 : 0.09)
-  const contentMaxWidth = canvasWidth * (mobile ? 0.84 : 0.62)
+  const margin = canvasWidth * (mobile ? 0.12 : 0.13)
+  const contentMaxWidth = canvasWidth * (mobile ? 0.84 : 0.58)
   const sectionHeight = canvasHeight * ((pages - 1) / (sections - 1))
   const offsetFactor = (offset + 1.0) / sections
 

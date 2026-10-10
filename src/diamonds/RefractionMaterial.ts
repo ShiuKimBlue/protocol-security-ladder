@@ -7,29 +7,30 @@ export interface RefractionMaterialOptions {
 }
 
 const VERTEX_SHADER = /* glsl */ `
-  varying vec3 vViewNormal;
+  varying vec3 vViewPos;
   varying vec3 vViewDir;
 
   void main() {
-    vec4 transformedNormal = vec4(normal, 0.0);
     vec4 transformedPosition = vec4(position, 1.0);
 
     #ifdef USE_INSTANCING
-      transformedNormal = instanceMatrix * transformedNormal;
       transformedPosition = instanceMatrix * transformedPosition;
     #endif
 
-    vec3 viewN = (modelViewMatrix * transformedNormal).xyz;
-    float len = length(viewN);
-    vViewNormal = len > 1e-5 ? viewN / len : vec3(0.0, 0.0, 1.0);
-
-    // Orthographic camera views strictly down -Z in view space for every instance.
+    vec4 mvPos = modelViewMatrix * transformedPosition;
+    vViewPos = mvPos.xyz;
+    // Orthographic camera ray travels strictly along -Z in view space.
     vViewDir = vec3(0.0, 0.0, -1.0);
 
-    gl_Position = projectionMatrix * modelViewMatrix * transformedPosition;
+    gl_Position = projectionMatrix * mvPos;
   }
 `
 
+/**
+ * Procedural dark-studio environment with sharp architectural softbox strips.
+ * Reflections of high-contrast studio light strips are what make cut glass and
+ * black diamond read as razor-sharp optical crystal rather than matte plastic.
+ */
 const FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D uEnvMap;
   uniform sampler2D uBackfaceMap;
@@ -37,62 +38,145 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uBackfaceWeight;
   uniform float uDispersion;
 
-  varying vec3 vViewNormal;
+  varying vec3 vViewPos;
   varying vec3 vViewDir;
+
+  vec3 sampleStudioEnv(vec3 dir) {
+    vec3 d = normalize(dir);
+    // Deep optical obsidian studio void.
+    vec3 col = vec3(0.004, 0.006, 0.009);
+
+    // Tall crisp vertical softbox strip (upper-left key light)
+    float stripKey = smoothstep(0.66, 0.94, dot(d, normalize(vec3(-0.62, 0.60, 0.50))));
+    float bandKey = smoothstep(0.91, 0.985, 1.0 - abs(d.x * 0.72 + d.y * 0.52 - 0.18));
+    col += vec3(0.92, 0.97, 1.0) * (stripKey * 1.15 + bandKey * 0.78);
+
+    // Secondary thin cool-cyan rim strip (right-side edge kicker)
+    float rimRight = smoothstep(0.86, 0.992, dot(d, normalize(vec3(0.78, 0.34, 0.52))));
+    col += vec3(0.32, 0.94, 0.86) * rimRight * 1.05;
+
+    // Subtle crimson-magenta bounce from lower-left (echoes hero title palette)
+    float rimCrimson = smoothstep(0.82, 0.985, dot(d, normalize(vec3(-0.48, -0.72, 0.50))));
+    col += vec3(0.88, 0.14, 0.36) * rimCrimson * 0.55;
+
+    // Fine horizon specular line for crisp facet-to-facet contrast jumps
+    float horizonLine = exp(-pow((d.y - 0.12) * 18.0, 2.0)) * smoothstep(-0.2, 0.9, d.z);
+    col += vec3(0.68, 0.82, 0.90) * horizonLine * 0.52;
+
+    // Overhead skylight catchlight
+    float topCap = smoothstep(0.72, 0.97, d.y);
+    col += vec3(0.78, 0.88, 0.96) * topCap * 0.42;
+
+    return col;
+  }
+
+  vec3 sampleBackground(vec2 uv, vec3 fallbackColor) {
+    vec2 safeUv = clamp(uv, 0.001, 0.999);
+    vec4 texel = texture2D(uEnvMap, safeUv);
+    return mix(fallbackColor, texel.rgb, texel.a);
+  }
 
   void main() {
     vec2 uv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
+    vec3 I = normalize(vViewDir);
+
+    // Razor-crisp flat facet normal directly from screen-space derivatives (zero smooth-plastic shading).
+    vec3 dx = dFdx(vViewPos);
+    vec3 dy = dFdy(vViewPos);
+    vec3 crossN = cross(dx, dy);
+    float cLen = length(crossN);
+    vec3 frontN = cLen > 1e-6 ? crossN / cLen : vec3(0.0, 0.0, 1.0);
+    if (frontN.z < 0.0) frontN = -frontN;
+
+    // Decode valid back-facet normal for realistic two-surface crystal refraction.
     vec4 backTexel = texture2D(uBackfaceMap, uv);
+    vec3 backN = backTexel.a > 0.5 ? normalize(backTexel.rgb * 2.0 - 1.0) : -frontN;
 
-    // Empty backface pixels have alpha 0; only decode valid backface normals.
-    vec3 frontNormal = normalize(vViewNormal);
-    vec3 combined = frontNormal;
-    if (backTexel.a > 0.5) {
-      vec3 backNormal = backTexel.rgb * 2.0 - 1.0;
-      combined = frontNormal * (1.0 - uBackfaceWeight) - backNormal * uBackfaceWeight;
-    }
+    // High-IOR diamond bending (IOR ~ 2.417) with strong chromatic dispersion ("fire").
+    float iorR = 2.417 - uDispersion;
+    float iorG = 2.417;
+    float iorB = 2.417 + uDispersion;
 
-    float nLen = length(combined);
-    vec3 n = nLen > 1e-4 ? combined / nLen : frontNormal;
-    vec3 viewDir = normalize(vViewDir);
+    // Entry refraction through front facet, then internal bounce/exit through back facet.
+    vec3 entryR = refract(I, frontN, 1.0 / iorR);
+    vec3 entryG = refract(I, frontN, 1.0 / iorG);
+    vec3 entryB = refract(I, frontN, 1.0 / iorB);
 
-    // Gentle per-channel refraction offsets for jewel-like chromatic dispersion.
-    vec2 refrR = refract(viewDir, n, 1.0 / (1.50 - uDispersion)).xy * 0.14;
-    vec2 refrG = refract(viewDir, n, 1.0 / 1.50).xy * 0.14;
-    vec2 refrB = refract(viewDir, n, 1.0 / (1.50 + uDispersion)).xy * 0.14;
+    vec3 exitR = refract(entryR, -backN, iorR);
+    vec3 exitG = refract(entryG, -backN, iorG);
+    vec3 exitB = refract(entryB, -backN, iorB);
 
-    vec2 uvR = clamp(uv + refrR, 0.001, 0.999);
-    vec2 uvG = clamp(uv + refrG, 0.001, 0.999);
-    vec2 uvB = clamp(uv + refrB, 0.001, 0.999);
+    // Total internal reflection fallback when exit ray fails Snell's critical angle.
+    bool tirR = length(exitR) < 0.001;
+    bool tirG = length(exitG) < 0.001;
+    bool tirB = length(exitB) < 0.001;
 
-    vec3 refracted = vec3(
-      texture2D(uEnvMap, uvR).r,
-      texture2D(uEnvMap, uvG).g,
-      texture2D(uEnvMap, uvB).b
+    vec3 rayR = tirR ? reflect(entryR, -backN) : exitR;
+    vec3 rayG = tirG ? reflect(entryG, -backN) : exitG;
+    vec3 rayB = tirB ? reflect(entryB, -backN) : exitB;
+
+    // Blend front/back displacement so the hero title & photos slice cleanly with jewel fire.
+    vec3 combinedN = normalize(mix(frontN, -backN, uBackfaceWeight));
+    vec2 offR = refract(I, combinedN, 1.0 / (1.58 - uDispersion * 1.6)).xy * 0.125;
+    vec2 offG = refract(I, combinedN, 1.0 / 1.58).xy * 0.125;
+    vec2 offB = refract(I, combinedN, 1.0 / (1.58 + uDispersion * 1.6)).xy * 0.125;
+
+    // True obsidian-void interior color (in linear space so #colorspace_fragment stays deep dark glass).
+    vec3 deepVoid = vec3(0.0028, 0.0038, 0.0056);
+
+    // Sample refracted background scene with RGB spectral offset.
+    vec3 sceneRefract = vec3(
+      sampleBackground(uv + offR, deepVoid).r,
+      sampleBackground(uv + offG, deepVoid).g,
+      sampleBackground(uv + offB, deepVoid).b
     );
 
-    // Safe Schlick-like Fresnel term (clamped base prevents NaN / FP16 Inf and whiteout bars).
-    float ndotv = clamp(abs(dot(viewDir, n)), 0.0, 1.0);
-    float fresnel = pow(clamp(1.0 - ndotv, 0.0, 1.0), 3.2);
+    // Sample internal reflected/dispersed studio light strips (creates diamond sparkle & depth).
+    vec3 internalFire = vec3(
+      sampleStudioEnv(rayR).r,
+      sampleStudioEnv(rayG).g,
+      sampleStudioEnv(rayB).b
+    );
 
-    // Subtle smoked-crystal internal tint + dual studio rim light so dark-scene facets stay sculpted.
-    vec3 keyLight = normalize(vec3(-0.55, 0.72, 0.42));
-    vec3 rimLight = normalize(vec3(0.65, -0.45, 0.61));
-    float specKey = pow(max(dot(reflect(-keyLight, frontNormal), -viewDir), 0.0), 28.0);
-    float specRim = pow(max(dot(reflect(-rimLight, frontNormal), -viewDir), 0.0), 18.0);
+    // Direct front-facet mirror reflection of the dark studio softboxes.
+    vec3 reflDir = reflect(I, frontN);
+    vec3 surfaceRefl = sampleStudioEnv(reflDir);
 
-    vec3 facetSheen = vec3(0.76, 0.88, 0.92) * specKey * 0.55 + vec3(0.18, 0.91, 0.76) * specRim * 0.24;
-    vec3 crystalBase = vec3(0.055, 0.072, 0.095);
-    vec3 edgeColor = mix(vec3(0.42, 0.62, 0.70), vec3(0.86, 0.95, 0.98), fresnel);
+    // Physical Schlick Fresnel for diamond (F0 = ((2.417-1)/(2.417+1))^2 ≈ 0.17).
+    float ndotv = clamp(dot(frontN, -I), 0.0, 1.0);
+    float f0 = 0.17;
+    float fresnel = f0 + (1.0 - f0) * pow(clamp(1.0 - ndotv, 0.0, 1.0), 4.5);
 
-    vec3 color = mix(refracted + crystalBase * (1.0 - clamp(dot(refracted, vec3(0.333)), 0.0, 1.0)), edgeColor, fresnel * 0.52);
-    color += facetSheen;
+    // Mirror-crisp tight specular glints (high exponent = cut glass, NOT satin plastic).
+    vec3 keyL = normalize(vec3(-0.52, 0.68, 0.52));
+    vec3 fillL = normalize(vec3(0.68, 0.25, 0.69));
+    vec3 backRimL = normalize(vec3(0.15, -0.78, 0.61));
+    float spec1 = pow(max(dot(reflect(-keyL, frontN), -I), 0.0), 220.0);
+    float spec2 = pow(max(dot(reflect(-fillL, frontN), -I), 0.0), 110.0);
+    float spec3 = pow(max(dot(reflect(-backRimL, frontN), -I), 0.0), 140.0);
 
-    // Subtle cool prism glint on sharp beveled planes without clipping to harsh white slabs.
-    float bevel = smoothstep(0.62, 0.98, fresnel);
-    color += vec3(0.28, 0.36, 0.42) * bevel * 0.22;
+    vec3 sharpSpec =
+      vec3(1.0, 1.0, 1.0) * spec1 * 2.1 +
+      vec3(0.45, 0.96, 0.90) * spec2 * 0.95 +
+      vec3(0.95, 0.35, 0.55) * spec3 * 0.55;
 
-    gl_FragColor = vec4(color, 1.0);
+    // Subtle crisp edge highlight where adjacent facets break silhouette.
+    float rimEdge = pow(clamp(1.0 - ndotv, 0.0, 1.0), 5.0);
+    vec3 silhouetteRim = vec3(0.76, 0.90, 0.96) * rimEdge * 0.55;
+
+    // Subtle internal chromatic tint only where TIR traps light inside the crystal.
+    float tirBoost = (tirR || tirG || tirB) ? 0.52 : 0.24;
+
+    // Compose dark optical crystal: clear refracted interior + sharp studio reflection + TIR fire + crisp glints.
+    vec3 body = sceneRefract * 0.96 + internalFire * tirBoost;
+    vec3 color = mix(body, surfaceRefl, clamp(fresnel * 0.72, 0.0, 0.78));
+    color += sharpSpec + silhouetteRim;
+
+    // Slight cool optical glass attenuation on thick low-luminance regions.
+    float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    float alpha = clamp(0.62 + fresnel * 0.36 + smoothstep(0.05, 0.45, luma) * 0.28, 0.62, 1.0);
+
+    gl_FragColor = vec4(color, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -103,12 +187,14 @@ export default class RefractionMaterial extends ShaderMaterial {
     super({
       vertexShader: VERTEX_SHADER,
       fragmentShader: FRAGMENT_SHADER,
+      transparent: true,
+      depthWrite: true,
       uniforms: {
         uEnvMap: { value: options.envMap },
         uBackfaceMap: { value: options.backfaceMap },
         uResolution: { value: new Vector2(options.resolution[0], options.resolution[1]) },
-        uBackfaceWeight: { value: 0.68 },
-        uDispersion: { value: 0.045 }
+        uBackfaceWeight: { value: 0.62 },
+        uDispersion: { value: 0.085 }
       }
     })
   }
