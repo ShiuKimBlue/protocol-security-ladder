@@ -3,7 +3,7 @@
 以暗黑杂志长卷轴与 3D 光学折射呈现常见代理协议的安全机制、抗探测能力、拥塞控制特性与使用边界。
 
 - **GitHub 仓库**：<https://github.com/ShiuKimBlue/protocol-security-ladder>
-- **在线站点**：<https://spiffy-halva-618549.netlify.app/>（发布新版时将同步更名为目标域名）
+- **在线站点**：<https://protocol-security-ladder.netlify.app/>
 
 ---
 
