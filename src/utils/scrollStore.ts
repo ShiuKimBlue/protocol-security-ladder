@@ -9,6 +9,8 @@ export interface ScrollState {
   closingReveal: number
   /** Current closing diamond vertical screen offset from viewport center (CSS px, downward positive) */
   closingOffsetY: number
+  /** Actual rendered closing diamond girdle width in CSS px */
+  closingDiamondWidthPx: number
 }
 
 /**
@@ -21,7 +23,8 @@ export const scrollStore: ScrollState = {
   clientHeight: 800,
   progress: 0,
   closingReveal: 0,
-  closingOffsetY: 0
+  closingOffsetY: 0,
+  closingDiamondWidthPx: 500
 }
 
 export function updateScrollState(scrollTop: number, scrollHeight: number, clientHeight: number): ScrollState {
@@ -34,7 +37,8 @@ export function updateScrollState(scrollTop: number, scrollHeight: number, clien
   return scrollStore
 }
 
-export function updateClosingState(reveal: number, offsetY: number): void {
+export function updateClosingState(reveal: number, offsetY: number, diamondWidthPx: number): void {
   scrollStore.closingReveal = reveal
   scrollStore.closingOffsetY = offsetY
+  scrollStore.closingDiamondWidthPx = diamondWidthPx
 }

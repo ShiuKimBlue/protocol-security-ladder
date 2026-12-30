@@ -35,7 +35,7 @@ export default function Diamonds() {
   const elapsedRef = useRef(0)
 
   // Clone cached geometry before centering so useLoader's shared cache stays untouched.
-  const { geometry, baseRadius } = useMemo(() => {
+  const { geometry, baseRadius, boxWidth, boxHeight } = useMemo(() => {
     const named = gltf.scene.getObjectByName("pCone1_lambert1_0")
     let sourceGeo = named instanceof Mesh ? named.geometry : null
     if (!sourceGeo) {
@@ -56,7 +56,9 @@ export default function Diamonds() {
     box.getSize(dims)
     return {
       geometry: cloned,
-      baseRadius: Math.max(dims.x, dims.y, dims.z) * 0.5 || 5.4
+      baseRadius: Math.max(dims.x, dims.y, dims.z) * 0.5 || 5.4,
+      boxWidth: dims.x || 10.8,
+      boxHeight: dims.y || 7.07
     }
   }, [gltf])
 
@@ -144,11 +146,15 @@ export default function Diamonds() {
       }
 
       // Hero keeps sweeping blade scale relative to contentMaxWidth; accent diamonds stay refined.
-      // Give the closing diamond a touch more width on phones so the tagline sits comfortably inside.
+      // Give the closing diamond a touch more width on phones and clamp by viewport height on short windows.
       const closingBoost = data.isClosing && mobile ? 1.24 : 1
-      const rawScale = data.isHero
+      let rawScale = data.isHero
         ? contentMaxWidth * ORIGINAL_SCALE_UNIT * (mobile ? data.scale * 0.72 : data.scale * 0.92)
         : (contentMaxWidth * 0.14 * data.scale * closingBoost) / baseRadius
+      if (data.isClosing) {
+        const maxHeightScale = (canvasHeight * 0.62) / Math.max(0.1, boxHeight)
+        rawScale = Math.min(rawScale, maxHeightScale)
+      }
 
       dummy.position.set(x, nextY, 0)
       if (data.isClosing) {
@@ -165,7 +171,8 @@ export default function Diamonds() {
         const nextReveal = reducedMotion
           ? targetReveal
           : damp(scrollStore.closingReveal, targetReveal, targetReveal > scrollStore.closingReveal ? 4.2 : 14.0, delta)
-        updateClosingState(nextReveal < 0.001 ? 0 : nextReveal, -nextY * LAYOUT.zoom)
+        const closingDiamondWidthPx = rawScale * boxWidth * LAYOUT.zoom
+        updateClosingState(nextReveal < 0.001 ? 0 : nextReveal, -nextY * LAYOUT.zoom, closingDiamondWidthPx)
       } else {
         dummy.rotation.set(t * 0.85, t, t * 0.65)
       }
