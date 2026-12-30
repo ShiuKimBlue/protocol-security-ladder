@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef } from "react"
 import { useFBO } from "@react-three/drei"
 import { useFrame, useLoader, useThree } from "@react-three/fiber"
-import { Box3, Color, InstancedMesh, LinearFilter, Mesh, Object3D, Vector3 } from "three"
+import { Box3, Color, InstancedBufferAttribute, InstancedMesh, LinearFilter, Mesh, Object3D, Vector3 } from "three"
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { useBlock } from "../blocks"
-import { DIAMONDS, LAYOUT } from "../data/protocols"
+import { DIAMONDS, LAYOUT, SITE_META } from "../data/protocols"
 import { clamp, damp, lerpFactorToLambda, prefersReducedMotionNow } from "../utils/motion"
 import { scrollStore, updateClosingState } from "../utils/scrollStore"
 import BackfaceMaterial from "./BackfaceMaterial"
+import { createClosingTextTexture, type ClosingTextTextureBundle } from "./closingTextTexture"
 import RefractionMaterial from "./RefractionMaterial"
 
 const DIAMOND_URL = "/diamond.glb"
@@ -15,6 +16,7 @@ const DAMP_LAMBDA = lerpFactorToLambda(0.12)
 const dummy = new Object3D()
 const clearColorScratch = new Color()
 const ZERO_COLOR = new Color(0x000000)
+const closingWorldPos = new Vector3()
 
 // Keep D0 majestic enough to sweep across and refract "Protocol Security",
 // matching the original artistic framing while preventing runaway scale errors.
@@ -32,6 +34,8 @@ export default function Diamonds() {
   const modelRef = useRef<InstancedMesh>(null)
   const initializedRef = useRef(false)
   const yPositionsRef = useRef<number[] | null>(null)
+  const closingRevealRef = useRef(0)
+  const closingTextRef = useRef<ClosingTextTextureBundle | null>(null)
   const elapsedRef = useRef(0)
 
   // Clone cached geometry before centering so useLoader's shared cache stays untouched.
@@ -51,6 +55,11 @@ export default function Diamonds() {
     const cloned = sourceGeo.clone()
     cloned.center()
     cloned.computeBoundingBox()
+    const closingFlags = new Float32Array(DIAMONDS.length)
+    for (let i = 0; i < DIAMONDS.length; i++) {
+      closingFlags[i] = DIAMONDS[i]?.isClosing ? 1 : 0
+    }
+    cloned.setAttribute("aIsClosing", new InstancedBufferAttribute(closingFlags, 1))
     const box = cloned.boundingBox ?? new Box3()
     const dims = new Vector3()
     box.getSize(dims)
@@ -101,6 +110,16 @@ export default function Diamonds() {
   useEffect(() => {
     refractionMaterial.updateTargets(envFbo.texture, backfaceFbo.texture, rtWidth, rtHeight)
   }, [envFbo, backfaceFbo, rtWidth, rtHeight, refractionMaterial])
+
+  useEffect(() => {
+    const bundle = createClosingTextTexture(SITE_META.closingStatement)
+    closingTextRef.current = bundle
+    refractionMaterial.setClosingTexture(bundle.texture)
+    return () => {
+      closingTextRef.current = null
+      bundle.dispose()
+    }
+  }, [refractionMaterial])
 
   useEffect(() => {
     return () => {
@@ -160,19 +179,48 @@ export default function Diamonds() {
       if (data.isClosing) {
         dummy.rotation.set(0, t, 0)
 
-        // Gate the closing statement strictly to the final bottom zone on both desktop & mobile,
-        // eased smoothly in lockstep with the diamond's own damped arrival at screen center.
+        // Gate the etched engraving tightly to the closing zone and bound exit reveal directly
+        // by the diamond's damped displacement so light dissolves back into the crystal BEFORE
+        // the diamond departs the viewport.
         const distFromBottomPx = Math.max(0, scrollStore.maxScroll - scrollStore.top)
-        const bottomGatePx = Math.max(120, scrollStore.clientHeight * 0.28)
+        const bottomGatePx = Math.max(48, scrollStore.clientHeight * 0.14)
         const scrollFactor = 1 - clamp(distFromBottomPx / bottomGatePx, 0, 1)
-        const diamondFactor = 1 - clamp(Math.abs(nextY) / Math.max(0.1, canvasHeight * 0.34), 0, 1)
+        const diamondFactor = 1 - clamp(Math.abs(nextY) / Math.max(0.1, canvasHeight * 0.18), 0, 1)
         const rawReveal = scrollFactor * diamondFactor
         const targetReveal = rawReveal * rawReveal * (3 - 2 * rawReveal)
-        const nextReveal = reducedMotion
-          ? targetReveal
-          : damp(scrollStore.closingReveal, targetReveal, targetReveal > scrollStore.closingReveal ? 4.2 : 14.0, delta)
+
+        let nextReveal: number
+        if (reducedMotion) {
+          nextReveal = targetReveal
+        } else if (targetReveal > closingRevealRef.current) {
+          nextReveal = damp(closingRevealRef.current, targetReveal, 5.4, delta)
+        } else {
+          const dampedOut = damp(closingRevealRef.current, targetReveal, 26.0, delta)
+          const diamondCap = diamondFactor * diamondFactor * (3 - 2 * diamondFactor)
+          nextReveal = Math.min(dampedOut, diamondCap)
+        }
+        if (nextReveal < 0.001) nextReveal = 0
+        closingRevealRef.current = nextReveal
+
         const closingDiamondWidthPx = rawScale * boxWidth * LAYOUT.zoom
-        updateClosingState(nextReveal < 0.001 ? 0 : nextReveal, -nextY * LAYOUT.zoom, closingDiamondWidthPx)
+        updateClosingState(nextReveal, -nextY * LAYOUT.zoom, closingDiamondWidthPx)
+
+        // Project the exact closing diamond world center so the engraving stays glued pixel-for-pixel
+        // to the crystal silhouette on the same GPU frame across every DPR and resize.
+        closingWorldPos.set(x, nextY, 50).project(state.camera)
+        const texMeta = closingTextRef.current
+        const aspect = texMeta ? texMeta.aspect : 4
+        const inkFrac = texMeta ? texMeta.inkWidthFraction : 0.72
+        const quadWidthPx = (closingDiamondWidthPx * 0.46) / inkFrac
+        const quadHeightPx = quadWidthPx / aspect
+        refractionMaterial.updateClosing(
+          closingWorldPos.x * 0.5 + 0.5,
+          closingWorldPos.y * 0.5 + 0.5,
+          quadWidthPx / Math.max(1, size.width),
+          quadHeightPx / Math.max(1, size.height),
+          nextReveal,
+          reducedMotion ? 1 : 0
+        )
       } else {
         dummy.rotation.set(t * 0.85, t, t * 0.65)
       }

@@ -1,4 +1,4 @@
-import { ShaderMaterial, Texture, Vector2 } from "three"
+import { DataTexture, LinearFilter, NoColorSpace, RGBAFormat, ShaderMaterial, Texture, Vector2 } from "three"
 
 export interface RefractionMaterialOptions {
   envMap: Texture | null
@@ -7,14 +7,22 @@ export interface RefractionMaterialOptions {
 }
 
 const VERTEX_SHADER = /* glsl */ `
+  #ifdef USE_INSTANCING
+    attribute float aIsClosing;
+  #endif
+
   varying vec3 vViewPos;
   varying vec3 vViewDir;
+  varying float vIsClosing;
 
   void main() {
     vec4 transformedPosition = vec4(position, 1.0);
 
     #ifdef USE_INSTANCING
       transformedPosition = instanceMatrix * transformedPosition;
+      vIsClosing = aIsClosing;
+    #else
+      vIsClosing = 0.0;
     #endif
 
     vec4 mvPos = modelViewMatrix * transformedPosition;
@@ -34,12 +42,18 @@ const VERTEX_SHADER = /* glsl */ `
 const FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D uEnvMap;
   uniform sampler2D uBackfaceMap;
+  uniform sampler2D uClosingTextMap;
   uniform vec2 uResolution;
+  uniform vec2 uClosingCenterUv;
+  uniform vec2 uClosingTextSizeUv;
+  uniform float uClosingReveal;
+  uniform float uReducedMotion;
   uniform float uBackfaceWeight;
   uniform float uDispersion;
 
   varying vec3 vViewPos;
   varying vec3 vViewDir;
+  varying float vIsClosing;
 
   vec3 sampleStudioEnv(vec3 dir) {
     vec3 d = normalize(dir);
@@ -170,11 +184,62 @@ const FRAGMENT_SHADER = /* glsl */ `
     // Compose dark optical crystal: clear refracted interior + sharp studio reflection + TIR fire + crisp glints.
     vec3 body = sceneRefract * 0.96 + internalFire * tirBoost;
     vec3 color = mix(body, surfaceRefl, clamp(fresnel * 0.72, 0.0, 0.78));
-    color += sharpSpec + silhouetteRim;
+
+    // Laser-etched closing statement living directly inside the closing diamond's crystal silhouette.
+    // Facet normals gently bend & light the strokes while outer specular glints sweep over the text.
+    float engraveAlpha = 0.0;
+    if (vIsClosing > 0.5 && uClosingReveal > 0.002) {
+      vec2 facetParallax = uReducedMotion > 0.5 ? vec2(0.0) : frontN.xy * mix(0.018, 0.0045, uClosingReveal);
+      vec2 textUv = (uv - uClosingCenterUv) / max(uClosingTextSizeUv, vec2(0.001)) + 0.5 + facetParallax;
+
+      if (textUv.x > 0.0 && textUv.x < 1.0 && textUv.y > 0.0 && textUv.y < 1.0) {
+        vec2 mask = texture2D(uClosingTextMap, textUv).rg;
+        float sweepMask = 1.0;
+        float waveBand = 0.0;
+
+        if (uReducedMotion < 0.5) {
+          float distX = abs(textUv.x - 0.5) * 2.0;
+          float sweepEdge = mix(-0.36, 1.18, uClosingReveal);
+          sweepMask = smoothstep(distX - 0.22, distX + 0.14, sweepEdge);
+          float dWave = (distX - sweepEdge) * 6.5;
+          waveBand =
+            exp(-dWave * dWave) *
+            (1.0 - smoothstep(0.88, 1.0, uClosingReveal)) *
+            smoothstep(0.0, 0.15, uClosingReveal);
+        }
+
+        // Soften gently at extreme grazing silhouette edges without dimming crown facets.
+        float edgeFade = smoothstep(0.03, 0.16, ndotv);
+        float visibility = uClosingReveal * sweepMask * edgeFade;
+        float sharp = mask.r;
+        float halo = mask.g;
+
+        // Recessed dark optical trough directly beneath the etching keeps every character crisp
+        // even when a bright silver reflection facet rotates behind "博".
+        float trough = clamp(halo * 1.15 + sharp * 0.72, 0.0, 1.0) * visibility * 0.90;
+        color *= mix(1.0, 0.16, trough);
+
+        // Linear RGB equivalents for #2FE8C3 core + cool crystalline highlight modulated by facet angle.
+        float facetCatch = 0.85 + 0.26 * clamp(dot(frontN, normalize(vec3(-0.32, 0.52, 0.80))), 0.0, 1.0);
+        vec3 emeraldLinear = vec3(0.032, 0.82, 0.56);
+        vec3 crystalCoreLinear = vec3(0.58, 1.0, 0.92);
+        vec3 engraveCol = mix(emeraldLinear, crystalCoreLinear, smoothstep(0.42, 0.96, sharp)) * facetCatch;
+
+        color += emeraldLinear * halo * visibility * 0.34;
+        color = mix(color, engraveCol, sharp * visibility * 0.96);
+        color += crystalCoreLinear * sharp * waveBand * edgeFade * 0.55;
+
+        engraveAlpha = (sharp * 0.98 + halo * 0.35) * visibility;
+      }
+    }
+
+    // Specular glints and silhouette rim pass OVER the internal engraving so the text reads
+    // as laser-etched beneath the polished outer diamond table.
+    color += sharpSpec * mix(1.0, 0.62, engraveAlpha) + silhouetteRim;
 
     // Slight cool optical glass attenuation on thick low-luminance regions.
     float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    float alpha = clamp(0.62 + fresnel * 0.36 + smoothstep(0.05, 0.45, luma) * 0.28, 0.62, 1.0);
+    float alpha = clamp(0.62 + fresnel * 0.36 + smoothstep(0.05, 0.45, luma) * 0.28 + engraveAlpha * 0.38, 0.62, 1.0);
 
     gl_FragColor = vec4(color, alpha);
     #include <tonemapping_fragment>
@@ -182,8 +247,20 @@ const FRAGMENT_SHADER = /* glsl */ `
   }
 `
 
+function createFallbackClosingTexture(): DataTexture {
+  const tex = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, RGBAFormat)
+  tex.colorSpace = NoColorSpace
+  tex.minFilter = LinearFilter
+  tex.magFilter = LinearFilter
+  tex.needsUpdate = true
+  return tex
+}
+
 export default class RefractionMaterial extends ShaderMaterial {
+  private readonly fallbackClosingTex: DataTexture
+
   constructor(options: RefractionMaterialOptions) {
+    const fallbackClosingTex = createFallbackClosingTexture()
     super({
       vertexShader: VERTEX_SHADER,
       fragmentShader: FRAGMENT_SHADER,
@@ -192,11 +269,17 @@ export default class RefractionMaterial extends ShaderMaterial {
       uniforms: {
         uEnvMap: { value: options.envMap },
         uBackfaceMap: { value: options.backfaceMap },
+        uClosingTextMap: { value: fallbackClosingTex },
         uResolution: { value: new Vector2(options.resolution[0], options.resolution[1]) },
+        uClosingCenterUv: { value: new Vector2(0.5, 0.5) },
+        uClosingTextSizeUv: { value: new Vector2(0.25, 0.1) },
+        uClosingReveal: { value: 0 },
+        uReducedMotion: { value: 0 },
         uBackfaceWeight: { value: 0.62 },
         uDispersion: { value: 0.085 }
       }
     })
+    this.fallbackClosingTex = fallbackClosingTex
   }
 
   updateTargets(envMap: Texture, backfaceMap: Texture, width: number, height: number): void {
@@ -205,5 +288,38 @@ export default class RefractionMaterial extends ShaderMaterial {
     if (this.uniforms.uResolution && this.uniforms.uResolution.value instanceof Vector2) {
       this.uniforms.uResolution.value.set(width, height)
     }
+  }
+
+  setClosingTexture(texture: Texture): void {
+    if (this.uniforms.uClosingTextMap) {
+      this.uniforms.uClosingTextMap.value = texture
+    }
+  }
+
+  updateClosing(
+    centerUvX: number,
+    centerUvY: number,
+    sizeUvX: number,
+    sizeUvY: number,
+    reveal: number,
+    reducedMotion: number
+  ): void {
+    if (this.uniforms.uClosingCenterUv && this.uniforms.uClosingCenterUv.value instanceof Vector2) {
+      this.uniforms.uClosingCenterUv.value.set(centerUvX, centerUvY)
+    }
+    if (this.uniforms.uClosingTextSizeUv && this.uniforms.uClosingTextSizeUv.value instanceof Vector2) {
+      this.uniforms.uClosingTextSizeUv.value.set(sizeUvX, sizeUvY)
+    }
+    if (this.uniforms.uClosingReveal) {
+      this.uniforms.uClosingReveal.value = reveal
+    }
+    if (this.uniforms.uReducedMotion) {
+      this.uniforms.uReducedMotion.value = reducedMotion
+    }
+  }
+
+  override dispose(): void {
+    this.fallbackClosingTex.dispose()
+    super.dispose()
   }
 }

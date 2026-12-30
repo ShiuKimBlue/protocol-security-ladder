@@ -354,22 +354,6 @@ a:focus-visible {
   flex-shrink: 0;
 }
 
-/* Closing statement — font size & reveal track the rendered bottom diamond width live */
-.closing-statement {
-  display: inline-block;
-  color: var(--accent-s);
-  font-size: 1.4rem;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  line-height: 1.2;
-  text-align: center;
-  text-shadow: 0 0 24px rgba(47, 232, 195, 0.45);
-  white-space: nowrap;
-  pointer-events: none;
-  user-select: none;
-  will-change: transform, opacity, filter;
-}
-
 /* Brief non-blocking CSS startup veil */
 .startup-veil {
   position: fixed;
