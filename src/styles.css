@@ -354,16 +354,19 @@ a:focus-visible {
   flex-shrink: 0;
 }
 
-/* Closing statement — strictly visible only near the very bottom */
+/* Closing statement — materializes smoothly onto the bottom diamond on desktop & mobile */
 .closing-statement {
+  display: inline-block;
   color: var(--accent-s);
-  font-size: clamp(1.15rem, 2.2vw, 1.55rem);
+  font-size: clamp(0.9rem, 3.4vw, 1.55rem);
   font-weight: 600;
   letter-spacing: 0.16em;
+  text-align: center;
   text-shadow: 0 0 24px rgba(47, 232, 195, 0.45);
   white-space: nowrap;
   pointer-events: none;
   user-select: none;
+  will-change: transform, opacity, filter;
 }
 
 /* Brief non-blocking CSS startup veil */

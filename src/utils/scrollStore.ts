@@ -3,7 +3,12 @@ import { clampScrollTop } from "./motion"
 export interface ScrollState {
   top: number
   maxScroll: number
+  clientHeight: number
   progress: number
+  /** Smoothly eased 0..1 visibility of the closing tagline, driven directly by the closing diamond */
+  closingReveal: number
+  /** Current closing diamond vertical screen offset from viewport center (CSS px, downward positive) */
+  closingOffsetY: number
 }
 
 /**
@@ -13,7 +18,10 @@ export interface ScrollState {
 export const scrollStore: ScrollState = {
   top: 0,
   maxScroll: 1,
-  progress: 0
+  clientHeight: 800,
+  progress: 0,
+  closingReveal: 0,
+  closingOffsetY: 0
 }
 
 export function updateScrollState(scrollTop: number, scrollHeight: number, clientHeight: number): ScrollState {
@@ -21,6 +29,12 @@ export function updateScrollState(scrollTop: number, scrollHeight: number, clien
   const clampedTop = clampScrollTop(scrollTop, maxScroll)
   scrollStore.top = clampedTop
   scrollStore.maxScroll = maxScroll
+  scrollStore.clientHeight = Math.max(1, clientHeight)
   scrollStore.progress = maxScroll > 0 ? clampedTop / maxScroll : 0
   return scrollStore
+}
+
+export function updateClosingState(reveal: number, offsetY: number): void {
+  scrollStore.closingReveal = reveal
+  scrollStore.closingOffsetY = offsetY
 }

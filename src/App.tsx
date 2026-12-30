@@ -12,7 +12,7 @@ import { MultilineText, preloadFont, Text } from "./components/Text"
 import { GRADE_META, LAYOUT, PROTOCOLS, SITE_META, STRIPES, type ProtocolEntry } from "./data/protocols"
 import Diamonds, { preloadDiamond } from "./diamonds/Diamonds"
 import { clamp, usePrefersReducedMotion } from "./utils/motion"
-import { updateScrollState } from "./utils/scrollStore"
+import { scrollStore, updateScrollState } from "./utils/scrollStore"
 import { isWebGLAvailable } from "./utils/webgl"
 
 const UNIQUE_IMAGES = Array.from(new Set(PROTOCOLS.map((p) => p.image)))
@@ -106,7 +106,7 @@ function Paragraph({ protocol, index, texture, portalRef }: ParagraphProps) {
           portal={portalRef as RefObject<HTMLElement>}
           transform={false}
           zIndexRange={[10, 0]}
-          position={[-imageWidth * 0.5, -fittedHeight * 0.5 - 0.28, 1]}
+          position={[mobile ? -panelWidthPx / (2 * LAYOUT.zoom) : -imageWidth * 0.5, -fittedHeight * 0.5 - 0.28, 1]}
         >
           <ProtocolPanel protocol={protocol} width={panelWidthPx} />
         </Html>
@@ -241,6 +241,68 @@ function StaticFallback() {
   )
 }
 
+function ClosingStatement({ reducedMotion }: { reducedMotion: boolean }) {
+  const spanRef = useRef<HTMLSpanElement>(null)
+  const wrapperRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    let rafId = 0
+    const tick = () => {
+      const span = spanRef.current
+      const wrap = wrapperRef.current
+      if (span && wrap) {
+        const e = scrollStore.closingReveal
+        if (e < 0.002) {
+          span.style.opacity = "0"
+          span.style.visibility = "hidden"
+          wrap.setAttribute("aria-hidden", "true")
+        } else {
+          span.style.visibility = "visible"
+          span.style.opacity = e.toFixed(4)
+          wrap.setAttribute("aria-hidden", e < 0.2 ? "true" : "false")
+          if (reducedMotion) {
+            span.style.transform = "none"
+            span.style.filter = "none"
+            span.style.letterSpacing = "0.14em"
+          } else {
+            const trackY = clamp(scrollStore.closingOffsetY, -140, 140)
+            const liftY = (1 - e) * 18
+            const scale = 0.93 + 0.07 * e
+            const blurPx = (1 - e) * 10
+            const trackingEm = 0.14 + (1 - e) * 0.12
+            span.style.transform = `translate3d(0, ${(trackY + liftY).toFixed(2)}px, 0) scale(${scale.toFixed(4)})`
+            span.style.filter = blurPx > 0.08 ? `blur(${blurPx.toFixed(2)}px)` : "none"
+            span.style.letterSpacing = `${trackingEm.toFixed(3)}em`
+            span.style.textShadow = `0 0 ${Math.round(8 + e * 24)}px rgba(47, 232, 195, ${(0.2 + e * 0.45).toFixed(2)})`
+          }
+        }
+      }
+      rafId = window.requestAnimationFrame(tick)
+    }
+    rafId = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(rafId)
+  }, [reducedMotion])
+
+  return (
+    <div
+      ref={wrapperRef}
+      aria-hidden="true"
+      style={{
+        position: "fixed",
+        inset: 0,
+        display: "grid",
+        placeItems: "center",
+        pointerEvents: "none",
+        zIndex: 15
+      }}
+    >
+      <span ref={spanRef} className="closing-statement" style={{ opacity: 0, visibility: "hidden" }}>
+        {SITE_META.closingStatement}
+      </span>
+    </div>
+  )
+}
+
 function LoadingBeacon({ onChange }: { onChange: (active: boolean) => void }) {
   useEffect(() => {
     onChange(true)
@@ -330,9 +392,6 @@ export default function App() {
     [reducedMotion]
   )
 
-  // Strictly visible only after user reaches the final screen past HTTP Proxy (offset 14 / 16 = 0.875).
-  const closingOpacity = clamp((progress - 0.935) / 0.055, 0, 1)
-
   if (!webglReady || contextLost) {
     return <StaticFallback />
   }
@@ -418,22 +477,8 @@ export default function App() {
       {/* Overlay portal sits above scroll-area so text selection & links stay interactive */}
       <div ref={portalRef} style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 5 }} />
 
-      {/* Fixed closing statement strictly gated to the bottom screen; never intercepts wheel */}
-      <div
-        aria-hidden={closingOpacity < 0.05}
-        style={{
-          position: "fixed",
-          inset: 0,
-          display: "grid",
-          placeItems: "center",
-          pointerEvents: "none",
-          zIndex: 15,
-          opacity: closingOpacity,
-          transition: reducedMotion ? "none" : "opacity 120ms linear"
-        }}
-      >
-        <span className="closing-statement">{SITE_META.closingStatement}</span>
-      </div>
+      {/* Closing statement materializes onto the bottom diamond in lockstep with its damped settle */}
+      <ClosingStatement reducedMotion={reducedMotion} />
 
       {/* Accessible semantic index mirror for keyboard & screen readers */}
       <div id="ladder-index" className="sr-only">

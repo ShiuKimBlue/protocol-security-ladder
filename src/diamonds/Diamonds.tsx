@@ -5,8 +5,8 @@ import { Box3, Color, InstancedMesh, LinearFilter, Mesh, Object3D, Vector3 } fro
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { useBlock } from "../blocks"
 import { DIAMONDS, LAYOUT } from "../data/protocols"
-import { damp, lerpFactorToLambda, prefersReducedMotionNow } from "../utils/motion"
-import { scrollStore } from "../utils/scrollStore"
+import { clamp, damp, lerpFactorToLambda, prefersReducedMotionNow } from "../utils/motion"
+import { scrollStore, updateClosingState } from "../utils/scrollStore"
 import BackfaceMaterial from "./BackfaceMaterial"
 import RefractionMaterial from "./RefractionMaterial"
 
@@ -27,7 +27,7 @@ export function preloadDiamond(): void {
 export default function Diamonds() {
   const gltf = useLoader(GLTFLoader, DIAMOND_URL)
   const { size, gl } = useThree()
-  const { contentMaxWidth, sectionHeight, canvasWidth, mobile } = useBlock()
+  const { contentMaxWidth, sectionHeight, canvasWidth, canvasHeight, mobile } = useBlock()
 
   const modelRef = useRef<InstancedMesh>(null)
   const initializedRef = useRef(false)
@@ -144,13 +144,28 @@ export default function Diamonds() {
       }
 
       // Hero keeps sweeping blade scale relative to contentMaxWidth; accent diamonds stay refined.
+      // Give the closing diamond a touch more width on phones so the tagline sits comfortably inside.
+      const closingBoost = data.isClosing && mobile ? 1.24 : 1
       const rawScale = data.isHero
         ? contentMaxWidth * ORIGINAL_SCALE_UNIT * (mobile ? data.scale * 0.72 : data.scale * 0.92)
-        : (contentMaxWidth * 0.14 * data.scale) / baseRadius
+        : (contentMaxWidth * 0.14 * data.scale * closingBoost) / baseRadius
 
       dummy.position.set(x, nextY, 0)
       if (data.isClosing) {
         dummy.rotation.set(0, t, 0)
+
+        // Gate the closing statement strictly to the final bottom zone on both desktop & mobile,
+        // eased smoothly in lockstep with the diamond's own damped arrival at screen center.
+        const distFromBottomPx = Math.max(0, scrollStore.maxScroll - scrollStore.top)
+        const bottomGatePx = Math.max(120, scrollStore.clientHeight * 0.28)
+        const scrollFactor = 1 - clamp(distFromBottomPx / bottomGatePx, 0, 1)
+        const diamondFactor = 1 - clamp(Math.abs(nextY) / Math.max(0.1, canvasHeight * 0.34), 0, 1)
+        const rawReveal = scrollFactor * diamondFactor
+        const targetReveal = rawReveal * rawReveal * (3 - 2 * rawReveal)
+        const nextReveal = reducedMotion
+          ? targetReveal
+          : damp(scrollStore.closingReveal, targetReveal, targetReveal > scrollStore.closingReveal ? 4.2 : 14.0, delta)
+        updateClosingState(nextReveal < 0.001 ? 0 : nextReveal, -nextY * LAYOUT.zoom)
       } else {
         dummy.rotation.set(t * 0.85, t, t * 0.65)
       }
