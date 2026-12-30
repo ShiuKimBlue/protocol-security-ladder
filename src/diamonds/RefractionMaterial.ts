@@ -195,17 +195,11 @@ const FRAGMENT_SHADER = /* glsl */ `
       if (textUv.x > 0.0 && textUv.x < 1.0 && textUv.y > 0.0 && textUv.y < 1.0) {
         vec2 mask = texture2D(uClosingTextMap, textUv).rg;
         float sweepMask = 1.0;
-        float waveBand = 0.0;
 
         if (uReducedMotion < 0.5) {
           float distX = abs(textUv.x - 0.5) * 2.0;
           float sweepEdge = mix(-0.36, 1.18, uClosingReveal);
           sweepMask = smoothstep(distX - 0.22, distX + 0.14, sweepEdge);
-          float dWave = (distX - sweepEdge) * 6.5;
-          waveBand =
-            exp(-dWave * dWave) *
-            (1.0 - smoothstep(0.88, 1.0, uClosingReveal)) *
-            smoothstep(0.0, 0.15, uClosingReveal);
         }
 
         // Soften gently at extreme grazing silhouette edges without dimming crown facets.
@@ -214,22 +208,19 @@ const FRAGMENT_SHADER = /* glsl */ `
         float sharp = mask.r;
         float halo = mask.g;
 
-        // Recessed dark optical trough directly beneath the etching keeps every character crisp
-        // even when a bright silver reflection facet rotates behind "博".
-        float trough = clamp(halo * 1.15 + sharp * 0.72, 0.0, 1.0) * visibility * 0.90;
-        color *= mix(1.0, 0.16, trough);
+        // Subtle recessed dark trough inside the crystal keeps every character crisp
+        // when a bright silver reflection facet rotates behind "博", with zero outer glow.
+        float trough = clamp(halo * 0.72 + sharp * 0.65, 0.0, 1.0) * visibility * 0.85;
+        color *= mix(1.0, 0.26, trough);
 
-        // Linear RGB equivalents for #2FE8C3 core + cool crystalline highlight modulated by facet angle.
-        float facetCatch = 0.85 + 0.26 * clamp(dot(frontN, normalize(vec3(-0.32, 0.52, 0.80))), 0.0, 1.0);
-        vec3 emeraldLinear = vec3(0.032, 0.82, 0.56);
-        vec3 crystalCoreLinear = vec3(0.58, 1.0, 0.92);
-        vec3 engraveCol = mix(emeraldLinear, crystalCoreLinear, smoothstep(0.42, 0.96, sharp)) * facetCatch;
+        // Flat #2FE8C3 in linear RGB matching Protocol Security Ladder (CustomMaterial),
+        // modulated very gently by facet angle so it stays physically seated in the crystal.
+        float facetCatch = 0.90 + 0.14 * clamp(dot(frontN, normalize(vec3(-0.32, 0.52, 0.80))), 0.0, 1.0);
+        vec3 accentLinear = vec3(0.028426, 0.806952, 0.545724);
+        vec3 engraveCol = accentLinear * facetCatch;
 
-        color += emeraldLinear * halo * visibility * 0.34;
-        color = mix(color, engraveCol, sharp * visibility * 0.96);
-        color += crystalCoreLinear * sharp * waveBand * edgeFade * 0.55;
-
-        engraveAlpha = (sharp * 0.98 + halo * 0.35) * visibility;
+        color = mix(color, engraveCol, sharp * visibility * 0.98);
+        engraveAlpha = sharp * visibility * 0.98;
       }
     }
 
