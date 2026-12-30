@@ -241,12 +241,21 @@ function StaticFallback() {
   )
 }
 
+function LoadingBeacon({ onChange }: { onChange: (active: boolean) => void }) {
+  useEffect(() => {
+    onChange(true)
+    return () => onChange(false)
+  }, [onChange])
+  return null
+}
+
 export default function App() {
   const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null)
   const scrollAreaRef = useRef<HTMLDivElement>(null)
   const portalRef = useRef<HTMLDivElement>(null)
   const [webglReady] = useState<boolean>(() => isWebGLAvailable())
   const [contextLost, setContextLost] = useState(false)
+  const [sceneLoading, setSceneLoading] = useState(false)
   const [veilVisible, setVeilVisible] = useState(true)
   const [veilFading, setVeilFading] = useState(false)
   const [progress, setProgress] = useState(0)
@@ -334,54 +343,66 @@ export default function App() {
         跳至协议索引
       </a>
 
-      {/* Fixed WebGL canvas behind scroll stage; eventSource lets GlassCard hover work cleanly */}
+      {/* Fixed WebGL canvas behind scroll stage; wait for rootEl so eventSource & portal never switch mid-flight */}
       <div className="webgl-layer" aria-hidden="true">
-        <ErrorBoundary fallback={<div className="webgl-fallback" />}>
-          <Canvas
-            orthographic
-            dpr={[1, 2]}
-            camera={{ zoom: LAYOUT.zoom, position: [0, 0, 500] }}
-            eventSource={rootEl ?? undefined}
-            eventPrefix="client"
-            gl={{
-              antialias: true,
-              alpha: true,
-              toneMapping: ACESFilmicToneMapping,
-              outputColorSpace: SRGBColorSpace,
-              powerPreference: "high-performance"
-            }}
-            onCreated={({ gl }) => {
-              const canvas = gl.domElement
-              canvas.addEventListener(
-                "webglcontextlost",
-                (event) => {
-                  event.preventDefault()
-                  setContextLost(true)
-                },
-                false
-              )
-              canvas.addEventListener(
-                "webglcontextrestored",
-                () => {
-                  setContextLost(false)
-                },
-                false
-              )
-            }}
-          >
-            <Suspense
-              fallback={
-                <Html center>
-                  <div className="loading-indicator">Loading 3D Scene…</div>
-                </Html>
-              }
+        {rootEl && (
+          <ErrorBoundary fallback={<div className="webgl-fallback" />}>
+            <Canvas
+              orthographic
+              dpr={[1, 2]}
+              camera={{ zoom: LAYOUT.zoom, position: [0, 0, 500] }}
+              eventSource={rootEl}
+              eventPrefix="client"
+              gl={{
+                antialias: true,
+                alpha: true,
+                toneMapping: ACESFilmicToneMapping,
+                outputColorSpace: SRGBColorSpace,
+                powerPreference: "high-performance"
+              }}
+              onCreated={({ gl }) => {
+                const canvas = gl.domElement
+                canvas.addEventListener(
+                  "webglcontextlost",
+                  (event) => {
+                    event.preventDefault()
+                    setContextLost(true)
+                  },
+                  false
+                )
+                canvas.addEventListener(
+                  "webglcontextrestored",
+                  () => {
+                    setContextLost(false)
+                  },
+                  false
+                )
+              }}
             >
-              <SceneContent portalRef={portalRef} />
-              <Diamonds />
-            </Suspense>
-          </Canvas>
-        </ErrorBoundary>
+              <Suspense fallback={<LoadingBeacon onChange={setSceneLoading} />}>
+                <SceneContent portalRef={portalRef} />
+                <Diamonds />
+              </Suspense>
+            </Canvas>
+          </ErrorBoundary>
+        )}
       </div>
+
+      {sceneLoading && (
+        <div
+          aria-live="polite"
+          style={{
+            position: "fixed",
+            inset: 0,
+            display: "grid",
+            placeItems: "center",
+            pointerEvents: "none",
+            zIndex: 30
+          }}
+        >
+          <div className="loading-indicator">Loading 3D Scene…</div>
+        </div>
+      )}
 
       {/* Scroll container drives 3D parallax and renders crisp dark scrollbar */}
       <div ref={scrollAreaRef} className="scroll-area" tabIndex={-1} aria-label="代理协议安全天梯长卷轴">
